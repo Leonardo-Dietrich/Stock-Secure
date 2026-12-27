@@ -1562,5 +1562,138 @@ setInterval(() => {
 }, 300000);
 
 </script>
+    <script>
+let finnhubKey = "";
+let finnhubBusy = false;
+
+const connectButton = document.createElement("button");
+connectButton.textContent = "Connect Finnhub";
+connectButton.className = "primary";
+
+document.getElementById("connection").after(connectButton);
+
+const dialog = document.createElement("dialog");
+
+dialog.innerHTML = `
+    <h2>Connect market data</h2>
+    <p>Enter your personal Finnhub API key.</p>
+    <input id="privateApiKey" type="password"
+        placeholder="API key" autocomplete="off">
+    <button id="confirmFinnhub">Connect</button>
+    <button id="cancelFinnhub">Cancel</button>
+`;
+
+document.body.appendChild(dialog);
+
+connectButton.onclick = () => dialog.showModal();
+
+document.getElementById("cancelFinnhub").onclick =
+    () => dialog.close();
+
+document.getElementById("confirmFinnhub").onclick = async () => {
+
+    finnhubKey =
+        document.getElementById("privateApiKey").value.trim();
+
+    document.getElementById("privateApiKey").value = "";
+
+    dialog.close();
+
+    await refreshPrices();
+};
+
+async function getFinnhubQuote(ticker) {
+
+    const url = new URL("https://finnhub.io/api/v1/quote");
+
+    url.searchParams.set("symbol", ticker);
+    url.searchParams.set("token", finnhubKey);
+
+    const response = await fetch(url, {
+        referrerPolicy: "no-referrer"
+    });
+
+    if (!response.ok) {
+        throw new Error("Finnhub request failed: " + response.status);
+    }
+
+    const data = await response.json();
+
+    if (!Number.isFinite(data.c) || data.c <= 0) {
+        throw new Error("Quote unavailable");
+    }
+
+    return data;
+}
+
+const originalRefresh = refreshPrices;
+
+refreshPrices = async function () {
+
+    if (!finnhubKey) {
+        return originalRefresh();
+    }
+
+    if (finnhubBusy) return;
+
+    finnhubBusy = true;
+    let updated = 0;
+
+    document.getElementById("marketStatus").textContent =
+        "Updating market prices...";
+
+    try {
+
+        for (const stock of state.stocks) {
+
+            try {
+
+                const quote = await getFinnhubQuote(stock.ticker);
+
+                stock.price = quote.c;
+
+                stock.priceDate = quote.t
+                    ? new Date(quote.t * 1000).toISOString()
+                        .replace("T", " ").slice(0, 16) + " UTC"
+                    : "Time unavailable";
+
+                updated++;
+
+            } catch (error) {
+                // Retain the last successful quote.
+            }
+
+            renderTables();
+            renderMetrics();
+
+            await new Promise(resolve => setTimeout(resolve, 1200));
+        }
+
+        save();
+
+        document.getElementById("connection").textContent =
+            updated > 0
+                ? "Finnhub connected"
+                : "Finnhub connection failed";
+
+        document.getElementById("marketStatus").textContent =
+            updated + " securities updated | Finnhub";
+
+    } finally {
+        finnhubBusy = false;
+    }
+};
+
+document.getElementById("searchForm").addEventListener(
+    "submit", () => {
+        if (finnhubKey) refreshPrices();
+    }
+);
+
+setInterval(() => {
+    if (finnhubKey && !document.hidden) refreshPrices();
+}, 60000);
+
+</script>
 </body>
 </html>
